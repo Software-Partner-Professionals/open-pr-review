@@ -1,0 +1,8 @@
+{
+  "schema": 1, "event_id": "bad-1", "at": "2026-01-02T00:00:00Z",
+  "run_id": "X1", "round_id": "X1-1", "kind": "closed",
+  "data": {
+    "required": {"logic": ["full"]}, "covered": {}, "coverage": [1, 1],
+    "verdict": "clean", "checks": [], "gaps": {}, "blockers": []
+  }
+}

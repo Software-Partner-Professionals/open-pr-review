@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "version": "catalog-1",
+  "models": {
+    "alpha": {"version": "m1", "connection": "east", "id": "reader-v1", "enabled": true, "modes": ["sync", "batch"], "settings": ["reasoning"], "price": "test-1"},
+    "beta": {"version": "m2", "connection": "west", "id": "reader-v2", "enabled": true, "modes": ["sync"], "settings": ["temperature"], "price": "test-2"}
+  },
+  "profiles": {
+    "deep": {"version": "p1", "model": "alpha", "settings": {"max_output_tokens": 1024, "reasoning": "high"}},
+    "quick": {"version": "p2", "model": "beta", "settings": {"max_output_tokens": 512, "temperature": 0.2}}
+  }
+}

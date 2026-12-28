@@ -1,0 +1,3 @@
+interface:
+  display_name: "Review Loop"
+  short_description: "Freeze inputs and plan a synthetic review offline"

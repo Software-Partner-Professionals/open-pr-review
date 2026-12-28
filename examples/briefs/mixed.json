@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "change_id": "launch-9",
+  "revision": "mixed-2",
+  "trigger": "push",
+  "label": "launch",
+  "artifacts": {
+    "launch/post.md": {
+      "section": true,
+      "citation": "brief-v1"
+    },
+    "launch/email.md": {
+      "section": true,
+      "citation": "brief-v1"
+    },
+    "launch/offer.md": {
+      "section": true,
+      "citation": "terms-v3"
+    },
+    "launch/activation.md": {
+      "section": true,
+      "citation": "outcome-v2"
+    },
+    "src/signup.py": 3
+  }
+}

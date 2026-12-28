@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "version": "a-2",
+  "release": "0.1.0-smoke.2",
+  "catalog_version": "catalog-1",
+  "repository": "client-a",
+  "requirements": "retry-policy-1",
+  "clarification": [],
+  "limits": {"rounds": 2, "requests": 6, "tokens": 12000, "usd_cents": 500, "deadline_seconds": 300},
+  "sources": {"call-limit-v1": 3},
+  "assignments": {
+    "logic": {"version": "a1", "role": "correctness", "profile": "deep", "mode": "sync", "purpose": "review"},
+    "resilience": {"version": "a2", "role": "reliability", "profile": "quick", "mode": "sync", "purpose": "review"},
+    "compare": {"version": "a3", "role": "correctness", "profile": "deep", "mode": "batch", "purpose": "evaluation"}
+  },
+  "rules": {
+    "src/client.py": {"artifact": "code", "check": "total-calls", "op": "at_most", "source": "call-limit-v1", "assignments": ["logic", "resilience", "compare"]}
+  }
+}

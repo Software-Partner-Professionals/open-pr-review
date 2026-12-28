@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "version": "launch-scope-1",
+  "change_id": "launch-example",
+  "label": "launch",
+  "mode": "patch",
+  "target": "draft-v1",
+  "topic": "draft-v2",
+  "expected": [
+    ["launch/post.md", "launch/post.md"],
+    ["launch/offer.md", "launch/offer.md"],
+    ["launch/activation.md", "launch/activation.md"]
+  ],
+  "context": {"notes.txt": "supplied"},
+  "read_change": true,
+  "allow_read": ["launch/post.md", "launch/offer.md", "launch/activation.md", "notes.txt"],
+  "transmit": false,
+  "max_bytes": 4096,
+  "baselines": {
+    "brief-v1": "6dc579d2447f39120b10a47d12f9caec8107aa4422e6705ebfcb7e8a459af953",
+    "terms-v3": "abfada3fccb88dfca636491701d2523e203e8fb8edd59de2dfe0e57c460a3ffd",
+    "outcome-v2": "05014e1d3de53497cecfc29a906544be0c418f42a8c27787391a736ebfa563bd"
+  }
+}

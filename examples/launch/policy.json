@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "version": "launch-2",
+  "release": "0.1.0-smoke.2",
+  "catalog_version": "catalog-1",
+  "repository": "launch",
+  "requirements": "launch-baselines-1",
+  "clarification": [],
+  "limits": {"rounds": 4, "requests": 12, "tokens": 16000, "usd_cents": 400, "deadline_seconds": 600},
+  "sources": {"campaign": "brief-v1", "offer": "terms-v3", "activation": "outcome-v2", "calls": 3},
+  "assignments": {
+    "claims": {"version": "1", "role": "marketing", "profile": "quick", "mode": "sync", "purpose": "review"},
+    "terms": {"version": "2", "role": "business", "profile": "quick", "mode": "sync", "purpose": "review"},
+    "acceptance": {"version": "1", "role": "product", "profile": "deep", "mode": "sync", "purpose": "review"},
+    "engineering": {"version": "1", "role": "correctness", "profile": "deep", "mode": "sync", "purpose": "review"}
+  },
+  "rules": {
+    "launch/post.md": {"artifact": "campaign", "check": "claim-source", "op": "citation", "source": "campaign", "assignments": ["claims"]},
+    "launch/email.md": {"artifact": "campaign", "check": "email-source", "op": "citation", "source": "campaign", "assignments": ["claims"]},
+    "launch/offer.md": {"artifact": "offer", "check": "terms-source", "op": "citation", "source": "offer", "assignments": ["terms"]},
+    "launch/activation.md": {"artifact": "requirement", "check": "metric-source", "op": "citation", "source": "activation", "assignments": ["acceptance"]},
+    "src/signup.py": {"artifact": "code", "check": "attempts", "op": "at_most", "source": "calls", "assignments": ["engineering"]}
+  }
+}

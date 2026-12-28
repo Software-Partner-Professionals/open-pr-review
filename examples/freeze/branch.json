@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "version": "client-scope-1",
+  "change_id": "retry-example",
+  "label": "client",
+  "mode": "branch",
+  "target": "refs/heads/main",
+  "topic": "refs/heads/topic",
+  "expected": [["src/client.py", "src/client.py"]],
+  "context": {"src/limits.py": "head"},
+  "read_change": true,
+  "allow_read": ["src/client.py", "src/limits.py"],
+  "transmit": false,
+  "max_bytes": 4096,
+  "baselines": {}
+}

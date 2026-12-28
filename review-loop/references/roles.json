@@ -1,0 +1,7 @@
+{
+  "correctness": "Check the proposed behavior against each approved requirement. Give a counterexample and a distinguishing test for each violation.",
+  "reliability": "Check failure paths, repeated operations and recovery against the approved limits. State any missing evidence.",
+  "marketing": "Verify claims against the approved campaign brief. Distinguish measured results from targets and editorial preferences.",
+  "business": "Reconcile offer limits and units with the approved terms. Flag unsupported commitments.",
+  "product": "Trace acceptance criteria to the user outcome. Check whether the metric can pass when that outcome fails."
+}
