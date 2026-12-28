@@ -2424,3 +2424,141 @@ fn a_rejected_late_blocker_does_not_reinstate_a_historical_handoff() {
             .any(|e| e["kind"] == "closed" && e["data"] == original)
     );
 }
+
+fn report_on_repair(s: &Store) {
+    review_version(s, "repair", "revised");
+    let mut f = finish(&s.ok(reserve("repair", "logic", "challenge")), "challenge");
+    f["findings"] = json!([{"origin":"run-r","finding_id":"f","position":"reported",
+        "severity":"blocker","evidence":"challenge-proof"}]);
+    s.ok(f);
+}
+
+fn dismiss_on_repair(s: &Store, predecessor: Value) {
+    let mut dismissal = replay(&assess(), "dismiss");
+    dismissal["judgment"] = json!("rejected");
+    dismissal["round_id"] = json!("repair");
+    dismissal["verifier"] = json!("arbiter");
+    dismissal["predecessor"] = predecessor;
+    dismissal["evidence"] = json!("dismissal");
+    s.ok(dismissal);
+}
+
+#[test]
+fn independent_objection_still_blocks_after_the_only_blocker_report_is_dismissed() {
+    for fix_first in [false, true] {
+        let s = Store::new();
+        s.single();
+        s.open("r");
+        let mut f = finish(&s.ok(reserve("r", "logic", "first")), "first");
+        let mut advisory = finding("reported");
+        advisory["severity"] = json!("advisory");
+        f["findings"] = json!([advisory]);
+        s.ok(f);
+        assert_eq!(s.ok(close("r"))["result"]["verdict"], "clean");
+
+        report_on_repair(&s);
+        let mut contrary = replay(&follow("repair", "still_present"), "contrary");
+        contrary["verifier"] = json!("second-verifier");
+        contrary["evidence"] = json!("contrary-proof");
+        let mut observations = [follow("repair", "verified_fix"), contrary];
+        if !fix_first {
+            observations.reverse();
+        }
+        for observation in observations {
+            s.ok(observation);
+        }
+        dismiss_on_repair(&s, Value::Null);
+        let closed = s.ok(close("repair"));
+        let saved = s.inspect("repair");
+        assert_eq!(closed, saved);
+        let issue = &saved["findings"][0];
+        assert_eq!(issue["status"], "open");
+        assert_eq!(issue["follow_up"], "conflict");
+        assert_eq!(
+            issue["conflict_evidence"],
+            json!(["contrary-proof", "evidence-repair"])
+        );
+        assert_eq!(issue["credit"], "none");
+        assert_eq!(saved["result"]["coverage"], json!([1, 1]));
+        assert_eq!(
+            (&issue["severity"], &saved["result"]["verdict"]),
+            (&json!("blocker"), &json!("blocked"))
+        );
+        assert_eq!(saved["result"]["blockers"], json!([issue]));
+        assert_eq!(s.inspect("r")["state"], "unverified");
+    }
+}
+
+#[test]
+fn reconfirmation_on_the_original_comparison_preserves_the_repair_dismissal() {
+    let s = Store::new();
+    s.policy(|p| p["limits"]["rounds"] = json!(4));
+    confirmed_origin(&s);
+    report_on_repair(&s);
+    s.ok(follow("repair", "verified_fix"));
+    dismiss_on_repair(&s, json!("verification-1"));
+    let repaired = s.ok(close("repair"));
+    assert_eq!(repaired["result"]["verdict"], "clean");
+
+    // This attribution depends on the proof on the repaired comparison.
+    separate_change(&s, "related");
+    s.ok(follow("related", "recurrence"));
+    s.ok(close("related"));
+    s.open("return");
+    let mut reservation = reserve("return", "logic", "repeat");
+    reservation["reviewer"] = json!("reviewer-e");
+    let mut f = finish(&s.ok(reservation), "repeat");
+    f["findings"] = json!([{"origin":"run-r","finding_id":"f","position":"reported",
+        "severity":"blocker","evidence":"repeat-proof"}]);
+    s.ok(f);
+    let mut confirm = replay(&assess(), "confirm-again");
+    confirm["round_id"] = json!("return");
+    confirm["predecessor"] = json!("dismissal");
+    confirm["evidence"] = json!("confirmation");
+    s.ok(confirm);
+    let returned = s.ok(close("return"));
+    assert_eq!(returned["result"]["verdict"], "blocked");
+    assert_eq!(s.inspect("repair")["state"], "unverified");
+    let issue = &returned["result"]["blockers"][0];
+    assert_eq!(issue["sources"].as_array().unwrap().len(), 3);
+
+    review_version(&s, "final", "fixed-again");
+    s.ok(follow("final", "verified_fix"));
+    cover_logic(&s, "final");
+    assert_eq!(s.ok(close("final"))["result"]["verdict"], "clean");
+    let historical = s.inspect("repair");
+    assert_eq!(
+        (&issue["credit"], &historical["state"]),
+        (&json!("unique"), &json!("closed"))
+    );
+    assert_eq!(historical["result"], repaired["result"]);
+    assert_eq!(historical["findings"][0]["credit"], "unique");
+    assert_eq!(historical["findings"][0]["recurrences"], json!(["related"]));
+    assert_eq!(historical["findings"][0]["pending_recurrences"], json!([]));
+}
+
+#[test]
+fn correction_on_the_repaired_comparison_can_withdraw_its_own_dismissal() {
+    let s = Store::new();
+    s.policy(|p| p["limits"]["rounds"] = json!(4));
+    confirmed_origin(&s);
+    report_on_repair(&s);
+    s.ok(follow("repair", "verified_fix"));
+    dismiss_on_repair(&s, json!("verification-1"));
+    assert_eq!(s.ok(close("repair"))["result"]["verdict"], "clean");
+    review_version(&s, "correct", "revised");
+    let mut confirm = replay(&assess(), "correct-repair");
+    confirm["round_id"] = json!("correct");
+    confirm["predecessor"] = json!("dismissal");
+    confirm["evidence"] = json!("proof-against-repair");
+    s.ok(confirm);
+    cover_logic(&s, "correct");
+    let corrected = s.ok(close("correct"));
+    assert_eq!(corrected["result"]["verdict"], "blocked");
+    assert_eq!(corrected["findings"][0]["follow_up"], "conflict");
+    review_version(&s, "final", "fixed-again");
+    s.ok(follow("final", "verified_fix"));
+    cover_logic(&s, "final");
+    assert_eq!(s.ok(close("final"))["result"]["verdict"], "clean");
+    assert_eq!(s.inspect("repair")["state"], "unverified");
+}

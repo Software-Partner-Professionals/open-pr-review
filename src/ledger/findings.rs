@@ -542,7 +542,9 @@ struct Assessments<'a> {
 impl<'a> Assessments<'a> {
     fn for_finding(events: &'a [Value], f: &Value) -> Self {
         let mut result = Self::default();
-        for (index, row) in events.iter().enumerate().rev() {
+        // The latest overall judgment and each comparison's dismissal have
+        // separate lifetimes. Replay them in assessment order.
+        for (index, row) in events.iter().enumerate() {
             let d = &row["data"];
             if row["kind"] != "assessed" || !same(d, f) {
                 continue;
@@ -563,13 +565,29 @@ impl<'a> Assessments<'a> {
                         && here(e)
                 })
             {
-                result.rejected_through.entry(id).or_insert(index);
+                result.rejected_through.insert(id, index);
             } else {
+                result.withdraw_rejections(d);
                 result.overall = Some(row);
-                break;
             }
         }
         result
+    }
+
+    fn withdraw_rejections(&mut self, correction: &Value) {
+        if correction["judgment"] != "rejected" {
+            // A correction can retract a general dismissal anywhere, but
+            // can only reopen a scoped challenge on its own comparison.
+            if self
+                .overall
+                .is_some_and(|row| row["data"]["judgment"] == "rejected")
+            {
+                self.overall = None;
+            }
+            if let Some(id) = correction["comparison_id"].as_str() {
+                self.rejected_through.remove(id);
+            }
+        }
     }
 
     fn rejected_challenge(&self, index: usize, d: &Value) -> bool {
@@ -622,14 +640,14 @@ fn project_at(
         let mut sources = vec![];
         let mut reported = BTreeSet::new();
         let mut unverified = BTreeSet::new();
-        // A withdrawal can affect every transition in the original prefix.
-        let assessments = if later.iter().any(|e| {
-            e["kind"] == "assessed" && same(&f, &e["data"]) && e["data"]["judgment"] != "rejected"
-        }) {
-            Assessments::default()
-        } else {
-            Assessments::for_finding(events, &f)
-        };
+        // Apply withdrawals to the original prefix without importing later
+        // judgments or dropping dismissals on other comparisons.
+        let mut assessments = Assessments::for_finding(events, &f);
+        for row in later {
+            if row["kind"] == "assessed" && same(&f, &row["data"]) {
+                assessments.withdraw_rejections(&row["data"]);
+            }
+        }
         let assessment = assessments.overall;
         let mut recurrences = BTreeSet::new();
         let mut pending = BTreeSet::new();
@@ -742,6 +760,11 @@ fn project_at(
             f["location"] = Value::Null;
         }
         timeline.decision.describe(&mut f);
+        // A dismissed source cannot downgrade surviving independent
+        // counterevidence. An advisory alone has no timeline decision.
+        if !matches!(timeline.decision, Decision::Pending) && !timeline.decision.resolved() {
+            blocker = true;
+        }
         f["severity"] = json!(if blocker { "blocker" } else { "advisory" });
         f["sources"] = json!(sources);
         f["judgment"] = judgment;

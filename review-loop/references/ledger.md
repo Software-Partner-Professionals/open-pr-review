@@ -236,9 +236,11 @@ is needed to award credit to any actual reporting sources.
   the comparison or recording the fix after rejection cannot revive that
   report. The rejection cannot dismiss an independent observation that
   the issue is still present. A partial or unknown inventory cannot resolve it.
-  Contradictory independent observations on one
-  comparison keep both evidence IDs and leave the blocker open until
-  independent resolution on a fresh comparison. A recurrence needs a
+  Contradictory independent observations on one comparison keep both
+  evidence IDs and block the handoff in either arrival order. This holds
+  even if the original finding was advisory and the only blocker report
+  was dismissed. Resolution requires independent evidence on a fresh
+  comparison. A recurrence needs a
   currently resolved finding and a distinct change first opened after
   a verified fix. Bind it to the latest still-valid proof on the origin
   change before that first opening. Reaffirming the fix on the same or
@@ -257,6 +259,12 @@ return to the original version. To retract the original finding as a whole,
 record the correction on its original comparison with the latest assessment
 as predecessor. Keep all source events and give no credit for a dismissed
 challenge.
+
+A later confirmation on the original comparison supersedes a general
+rejection. It leaves dismissals on other comparisons intact, both for
+reviewer credit and for replay of earlier closes. A correction that
+withdraws a scoped dismissal must refer to that same comparison. A new
+report after the dismissal still requires its own review.
 
 Replay every independent observation in sequence, even if a report between
 two observations was rejected. A verified fix on a new comparison can
