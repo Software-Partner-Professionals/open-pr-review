@@ -1,6 +1,7 @@
 mod branch_snapshot;
 mod contract;
 mod frozen_brief;
+mod ledger;
 mod patch_inventory;
 mod plan;
 mod smoke;
@@ -15,7 +16,7 @@ const RELEASE: &str = env!("CARGO_PKG_VERSION");
 
 /// Plan a smoke run or freeze a permitted patch or branch offline.
 #[derive(Parser)]
-#[command(version, group(ArgGroup::new("mode").required(true).args(["plan","history","freeze"])))]
+#[command(version, group(ArgGroup::new("mode").required(true).args(["plan","history","ledger","freeze"])))]
 struct Args {
     config: PathBuf,
     /// Smoke brief or input directory for --freeze
@@ -24,10 +25,13 @@ struct Args {
     plan: bool,
     #[arg(long)]
     history: Option<PathBuf>,
+    /// Record or inspect a trusted offline ledger request.
+    #[arg(long, value_name = "FILE")]
+    ledger: Option<PathBuf>,
     #[arg(long, value_name = "SPEC")]
     freeze: Option<PathBuf>,
     /// Recheck a frozen comparison. Only valid with --freeze.
-    #[arg(long, value_name = "ID", conflicts_with_all = ["plan", "history"])]
+    #[arg(long, value_name = "ID", conflicts_with_all = ["plan", "history", "ledger"])]
     resume: Option<String>,
 }
 
@@ -53,6 +57,9 @@ fn run(args: Args) -> Result<(Value, u8)> {
             &spec,
             args.resume.as_deref(),
         ));
+    }
+    if let Some(file) = args.ledger {
+        return ledger::run(&args.config, &args.brief, &file).map(|result| (result, 0));
     }
     let brief = contract::read(&args.brief)?;
     let policy = contract::read(&args.config.join("policy.json"))?;

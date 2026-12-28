@@ -8,6 +8,7 @@ illustrate the handoff. No credentials or external services are used.
 * [Freeze a supplied patch or local branch and recheck it on resume](review-loop/references/setup.md#freeze-a-change)
 * [Coordinate a review](review-loop/SKILL.md)
 * [Read Contract 1](review-loop/references/contract.md)
+* [Record and recover synthetic attempts, coverage and charges](review-loop/references/ledger.md)
 
 ## Build and verify
 

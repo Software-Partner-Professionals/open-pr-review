@@ -22,6 +22,9 @@ catalog. Follow [contract 1](references/contract.md) for identity and evidence.
 3. Verify the loaded versions, mandatory assignments,
    roles, checks, context and limits. Run the smoke command only on synthetic
    fixtures. Neither a frozen brief nor a smoke run supplies assessments.
+   Use [Local ledger 1](references/ledger.md) for trusted synthetic receipts.
+   Pin the repository file and history ID. Inspect after interruption. Never
+   resend on recovery. Stop on any storage error or conflicting evidence.
 4. Give the maintainer the verdict, failing evidence and consequence, covered
    and missing assignments, open findings, holds, costs and next steps from
    the same result. Keep preferences advisory. Request independent evidence

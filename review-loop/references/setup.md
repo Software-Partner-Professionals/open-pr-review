@@ -21,7 +21,11 @@ cp "$CARGO_TARGET_DIR/release/review-loop" "$review"
 Keep the installed directory together and read-only during use. The executable
 loads SKILL.md and references/roles.json relative to its own bin directory.
 Keep the checkout for examples. Give each product a private operator directory
-and a writable SQLite file shared across its worktrees. Use a plain file path.
+and a writable SQLite file shared across its worktrees. For both `--history`
+and `--ledger`, name the database file directly. A symbolic link as the
+last path component fails with exit 2. If an older installation used a link,
+verify its target and point all worktrees at that same absolute file path.
+Keep the existing history ID. Do not initialize a replacement database.
 
 Memory databases and SQLite URIs cannot serve as history. Keep the schema 1
 owner and events tables intact. Incompatible columns or custom triggers stop
