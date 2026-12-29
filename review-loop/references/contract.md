@@ -10,6 +10,10 @@ by separate event fixtures. A separate offline command freezes a complete
 permitted change before review. Neither command provides transport, a real
 check runner, billing, delivery or authority to approve a change.
 
+[Local ledger 1](ledger.md) adds an offline command for recording synthetic
+attempts, results and settlements. It uses this planner and event schema.
+The worked JSONL examples remain illustrations, separate from command input.
+
 ## Compatibility and inputs
 
 Operator records and smoke inputs use UTF-8 JSON with unique keys. Schema 1

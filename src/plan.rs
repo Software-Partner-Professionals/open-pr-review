@@ -6,7 +6,7 @@ use std::{
     fs,
 };
 
-fn roles() -> Result<Value> {
+pub(crate) fn roles() -> Result<Value> {
     let root = skill_root()?;
     let skill = fs::read_to_string(root.join("SKILL.md"))?;
     let metadata = skill
