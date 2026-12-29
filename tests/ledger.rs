@@ -1854,6 +1854,70 @@ fn late_verified_omission_preserves_empty_receipt_and_suspends_clean() {
 }
 
 #[test]
+fn a_late_omission_preserves_only_intermediate_handoffs_with_their_own_proof() {
+    for (verified, outstanding) in [(false, false), (true, false), (true, true)] {
+        let s = Store::new();
+        s.policy(|p| p["limits"]["rounds"] = json!(4));
+        s.single();
+        s.open("r");
+        let mut f = finish(&s.ok(reserve("r", "logic", "first")), "first");
+        f["findings"] = json!([finding(if verified { "reported" } else { "disputed" })]);
+        s.ok(f);
+        let mut retry = reserve("r", "logic", "missed");
+        retry["retry"] = json!({"previous":"first","approval":"approval-1"});
+        let missed = finish(&s.ok(retry), "missed");
+        if !outstanding {
+            s.ok(missed.clone());
+        }
+        if verified {
+            s.ok(assess());
+        }
+        let a = s.ok(close("r"));
+        assert_eq!(
+            a["result"]["verdict"],
+            if verified { "blocked" } else { "clean" }
+        );
+
+        review_version(&s, "fix", "version-b");
+        if verified {
+            s.ok(follow("fix", "verified_fix"));
+        }
+        cover_logic(&s, "fix");
+        let saved = s.ok(close("fix"));
+        assert_eq!(saved["result"]["verdict"], "clean");
+
+        review_version(&s, "discovery", "version-c");
+        if outstanding {
+            s.ok(missed);
+        }
+        let mut decision = replay(&omission("discovery"), "late-miss");
+        decision["omission"] = json!({"round_id":"r","executions":["missed"]});
+        decision["evidence"] = json!("miss-on-a");
+        if verified {
+            decision["predecessor"] = json!("verification-1");
+        }
+        s.ok(decision);
+        assert_eq!(s.inspect("fix")["state"], "unverified");
+        s.ok(follow("discovery", "verified_fix"));
+        cover_logic(&s, "discovery");
+        assert_eq!(s.ok(close("discovery"))["result"]["verdict"], "clean");
+        let b = s.inspect("fix");
+        if verified && !outstanding {
+            assert_eq!(b["state"], "closed");
+            assert_eq!(b["result"], saved["result"]);
+        } else {
+            assert_eq!(b["state"], "unverified");
+            assert!(b["result"].is_null());
+        }
+        if verified {
+            assert_eq!(s.inspect("r")["result"], a["result"]);
+        } else {
+            assert_eq!(s.inspect("r")["state"], "unverified");
+        }
+    }
+}
+
+#[test]
 fn a_report_is_not_an_omission_by_the_reporting_execution() {
     let s = Store::new();
     s.single();

@@ -192,6 +192,10 @@ comparison remains the subject even when verification happens later.
 For a known finding, use its origin run even if a different run missed
 it on the same change and comparison. For a new finding, use the run
 of the missed round as its origin.
+If another reviewer identified the same defect, an intermediate clean
+result can remain valid. It must already have the missed executions'
+receipts and independent proof of a fix after the missed round. Replay
+must still uphold that proof. The missed comparison itself stays affected.
 
 ### Receipt fields
 

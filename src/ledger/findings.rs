@@ -397,18 +397,31 @@ pub fn invalidated(log: &Log, o: &Value) -> Result<bool> {
         .iter()
         .filter(|e| e["data"]["change_id"] == o["change_id"])
         .collect();
+    let mut omissions = vec![];
     for e in &later {
         let d = &e["data"];
         // A known finding has no second finding event. An omission is
         // evidence against the reviewed round, not the discovery round.
         if e["kind"] == "assessed" && d["judgment"] == "omission" {
             let missed = log.opening(key(&d["omission"]["round_id"])?)?;
-            if missed["comparison_id"] == o["comparison_id"]
-                || prefix
-                    .iter()
-                    .any(|entry| entry["round_id"] == missed["round_id"])
-            {
+            if missed["comparison_id"] == o["comparison_id"] {
                 return Ok(true);
+            }
+            if let Some(start) = prefix
+                .iter()
+                .position(|row| row["round_id"] == missed["round_id"])
+            {
+                let reviewed = &prefix[start..];
+                for execution in names(&d["omission"]["executions"])? {
+                    if !reviewed.iter().any(|row| {
+                        row["kind"] == "finished"
+                            && row["round_id"] == missed["round_id"]
+                            && row["data"]["execution"] == execution
+                    }) {
+                        return Ok(true);
+                    }
+                }
+                omissions.push((d, reviewed));
             }
         }
     }
@@ -434,14 +447,29 @@ pub fn invalidated(log: &Log, o: &Value) -> Result<bool> {
     }
     // Replay the original prefix with withdrawals and counterevidence.
     // Only the projection knows which reports were independently dismissed.
-    Ok(project_at(
+    let projected = project_at(
         &log.events,
         &o["change_id"],
         &o["comparison_id"],
         prefix.len(),
-    )?
-    .iter()
-    .any(|f| f["severity"] == "blocker" && f["status"] != "resolved"))
+    )?;
+    // A missed report can concern a defect another reviewer already
+    // identified. Retain the intermediate handoff only if its own replay
+    // still resolves that exact defect with proof after the missed round.
+    for (decision, reviewed) in omissions {
+        if !projected.iter().any(|f| {
+            same(f, decision)
+                && f["follow_up"] == "verified_fix"
+                && reviewed
+                    .iter()
+                    .any(|row| row["event_id"] == f["observation_id"])
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(projected
+        .iter()
+        .any(|f| f["severity"] == "blocker" && f["status"] != "resolved"))
 }
 
 // Replay openings as well as evidence. Returning to a known defective
