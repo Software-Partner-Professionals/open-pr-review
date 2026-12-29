@@ -286,6 +286,11 @@ rejection. It leaves dismissals on other comparisons intact, both for
 reviewer credit and for replay of earlier closes. A correction that
 withdraws a scoped dismissal must refer to that same comparison. A new
 report after the dismissal still requires its own review.
+Confirmation requires a blocker report or verified omission that still
+applies after the correction. If a scoped dismissal removes the only
+support for a prior confirmation, keep its attribution pending. An
+independent objection remains active even when the report it concerned
+has been dismissed.
 
 Replay every independent observation in sequence, even if a report between
 two observations was rejected. A verified fix on a new comparison can

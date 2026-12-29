@@ -253,13 +253,6 @@ pub fn review(log: &mut Log, o: &Value, q: &Value) -> Result<()> {
         .filter(relevant)
         .filter(|e| e["kind"] == "assessed")
         .collect();
-    let reported_blocker = f.get("omitted_round").is_some()
-        || assessments
-            .iter()
-            .any(|e| e["data"]["judgment"] == "omission")
-        || sources
-            .iter()
-            .any(|e| e["data"]["position"] == "reported" && e["data"]["severity"] == "blocker");
     if assessing {
         let previous = assessments
             .last()
@@ -278,7 +271,12 @@ pub fn review(log: &mut Log, o: &Value, q: &Value) -> Result<()> {
             "invalid judgment",
         )?;
         if q["judgment"] == "confirmed" {
-            require(reported_blocker, "cannot confirm advisory")?;
+            let mut active = Assessments::for_finding(&log.events, f);
+            active.withdraw_rejections(&d, f);
+            require(
+                active.supported(&log.events, f, None),
+                "cannot confirm advisory",
+            )?;
         }
         d["version"] = json!(assessments.len() + 1);
         log.add(o, "assessed", d);
@@ -286,7 +284,12 @@ pub fn review(log: &mut Log, o: &Value, q: &Value) -> Result<()> {
             log.add(&original, "finding", f);
         }
     } else {
-        require(reported_blocker, "advisory cannot establish a defect")?;
+        // Independent observations can dispute a dismissal. Keep them
+        // even when attribution has to wait for a supported judgment.
+        require(
+            Assessments::default().supported(&log.events, f, None),
+            "advisory cannot establish a defect",
+        )?;
         let outcome = key(&q["outcome"])?;
         let pattern = key(&q["pattern"])?;
         optional_id(&q["regression_check"])?;
@@ -442,6 +445,10 @@ enum Decision<'a> {
 }
 
 impl Decision<'_> {
+    fn adverse(&self) -> bool {
+        !matches!(self, Self::Pending) && !self.resolved()
+    }
+
     fn resolved(&self) -> bool {
         match self {
             Self::Rejected => true,
@@ -633,6 +640,21 @@ impl<'a> Assessments<'a> {
             .and_then(|id| self.rejected_through.get(id))
             .is_some_and(|end| index < *end)
     }
+
+    // A prior confirmation must still have a supporting report or verified
+    // omission from before it was made. Later reports need their own review.
+    fn supported(&self, events: &[Value], f: &Value, before: Option<&Value>) -> bool {
+        events
+            .iter()
+            .enumerate()
+            .take_while(|(_, row)| before.is_none_or(|end| end["event_id"] != row["event_id"]))
+            .any(|(index, row)| {
+                let d = &row["data"];
+                same(d, f)
+                    && ((row["kind"] == "assessed" && d["judgment"] == "omission")
+                        || (blocker_report(row) && !self.rejected_challenge(index, d)))
+            })
+    }
 }
 
 // A new fix on another comparison cannot replace the proof on which an
@@ -685,7 +707,9 @@ fn project_at(
                 assessments.withdraw_rejections(&row["data"], &f);
             }
         }
-        let assessment = assessments.overall;
+        let assessment = assessments.overall.filter(|row| {
+            row["data"]["judgment"] != "confirmed" || assessments.supported(events, &f, Some(row))
+        });
         let mut recurrences = BTreeSet::new();
         let mut pending = BTreeSet::new();
         let judgment = assessment
@@ -713,7 +737,7 @@ fn project_at(
             // Replay the active decision so a withdrawn claim stays withdrawn.
             if row["kind"] == "closed"
                 && d["change_id"] == *change
-                && !timeline.decision.resolved()
+                && timeline.decision.adverse()
                 && d["blockers"]
                     .as_array()
                     .is_some_and(|items| items.iter().any(|b| same(&f, b)))
@@ -813,7 +837,7 @@ fn project_at(
         timeline.decision.describe(&mut f);
         // A dismissed source cannot downgrade surviving independent
         // counterevidence. An advisory alone has no timeline decision.
-        if !matches!(timeline.decision, Decision::Pending) && !timeline.decision.resolved() {
+        if timeline.decision.adverse() {
             blocker = true;
         }
         f["severity"] = json!(if blocker { "blocker" } else { "advisory" });

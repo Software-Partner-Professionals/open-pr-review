@@ -69,6 +69,24 @@ impl Log {
     }
 }
 
+fn digest_id(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+fn smoke_uuid(value: &Value) -> Result<()> {
+    let raw = key(value)?;
+    let uuid = Uuid::parse_str(raw)?;
+    require(
+        uuid.get_version_num() == 4
+            && uuid.get_variant() == uuid::Variant::RFC4122
+            && uuid.simple().to_string() == raw,
+        "invalid smoke UUID",
+    )
+}
+
 // A legacy writer did not seal its rows. Check both the structure and the
 // internal evidence before adopting the group. No current policy is needed.
 fn legacy_open(o: &Value, repository: &str) -> Result<()> {
@@ -83,7 +101,7 @@ fn legacy_open(o: &Value, repository: &str) -> Result<()> {
         "invalid smoke identity",
     )?;
     key(&o["change_id"])?;
-    key(&o["comparison_id"])?;
+    let comparison = key(&o["comparison_id"])?;
     for v in fields(&o["versions"], "skill script policy catalog requirements")?.values() {
         key(v)?;
     }
@@ -95,6 +113,12 @@ fn legacy_open(o: &Value, repository: &str) -> Result<()> {
             ),
         "unknown smoke release",
     )?;
+    let smoke_two = o["versions"]["script"] == "0.1.0-smoke.2";
+    if smoke_two {
+        require(digest_id(comparison), "invalid smoke comparison")?;
+        smoke_uuid(&o["run_id"])?;
+        smoke_uuid(&o["round_id"])?;
+    }
     for v in fields(
         &o["limits"],
         "rounds requests tokens usd_cents deadline_seconds",
@@ -119,7 +143,11 @@ fn legacy_open(o: &Value, repository: &str) -> Result<()> {
     for pin in o["checks"].as_array().ok_or("missing smoke checks")? {
         fields(pin, "check scope")?;
         key(&pin["check"])?;
-        require(scopes.remove(key(&pin["scope"])?), "unexpected smoke scope")?;
+        let scope = key(&pin["scope"])?;
+        require(
+            (!smoke_two || digest_id(scope)) && scopes.remove(scope),
+            "unexpected smoke scope",
+        )?;
     }
     require(scopes.is_empty(), "missing required scope")
 }
@@ -219,7 +247,11 @@ fn legacy(rows: &[Value], repository: &str) -> Result<()> {
             } else {
                 fields(e, envelope)?;
             }
-            key(&e["event_id"])?;
+            if o["versions"]["script"] == "0.1.0-smoke.2" {
+                smoke_uuid(&e["event_id"])?;
+            } else {
+                key(&e["event_id"])?;
+            }
             let at =
                 chrono::DateTime::parse_from_rfc3339(e["at"].as_str().ok_or("missing timestamp")?)?;
             require(
@@ -255,15 +287,7 @@ fn legacy(rows: &[Value], repository: &str) -> Result<()> {
                     .as_array()
                     .ok_or("missing masked IDs")?;
                 require(
-                    !extra.is_empty()
-                        && extra.iter().all(|v| {
-                            v.as_str().is_some_and(|id| {
-                                id.len() == 64
-                                    && id
-                                        .bytes()
-                                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-                            })
-                        }),
+                    !extra.is_empty() && extra.iter().all(|v| v.as_str().is_some_and(digest_id)),
                     "invalid masked IDs",
                 )?;
                 masked = true;

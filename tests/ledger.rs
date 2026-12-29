@@ -601,8 +601,9 @@ fn document_privacy_and_role_recovery() {
     let mut s = Store::setup("launch");
     s.init();
     let mut q = open("docs", "documents");
-    q["brief"]["artifacts"]["launch/offer.md"]["citation"] =
-        json!("Offer price $98765 secret marketing copy https://private.test?token=credential");
+    q["brief"]["artifacts"]["launch/offer.md"]["citation"] = json!(
+        "Offer price $987654321012345 secret marketing copy https://private.test?token=credential"
+    );
     s.ok(q);
     s.ok(close("docs"));
     let v = s.inspect("docs");
@@ -641,7 +642,7 @@ fn document_privacy_and_role_recovery() {
     let file = fs::read(&s.db).unwrap();
     let content = String::from_utf8_lossy(&file);
     for secret in [
-        "98765",
+        "987654321012345",
         "marketing copy",
         "private.test",
         "credential",
@@ -2114,6 +2115,12 @@ fn legacy_adoption_rejects_missing_or_contradictory_evidence_without_sealing() {
     let original = fs::read(&s.db).unwrap();
     for change in [
         "UPDATE events SET event=json_remove(event,'$.data.comparison_id') WHERE json_extract(event,'$.kind')='opened'",
+        "UPDATE events SET event=json_replace(event,'$.data.comparison_id','short')",
+        "UPDATE events SET event=json_replace(event,'$.data.comparison_id',upper(json_extract(event,'$.data.comparison_id')))",
+        "UPDATE events SET event=json_replace(event,'$.round_id','short','$.data.round_id','short')",
+        "UPDATE events SET id='short',event=json_replace(event,'$.event_id','short') WHERE json_extract(event,'$.kind')='opened'",
+        "UPDATE events SET event=json_replace(event,'$.run_id','short','$.data.run_id','short','$.data.blockers[0].origin','short')",
+        "UPDATE events SET event=json_replace(event,'$.data.scope','short','$.data.checks[0].scope','short','$.data.blockers[0].finding_id','short','$.data.required.logic[0]','short','$.data.required.resilience[0]','short')",
         "UPDATE events SET event=json_remove(event,'$.data.blockers[0].consequence')",
         "UPDATE events SET event=json_remove(event,'$.data.blockers[0].severity')",
         "UPDATE events SET event=json_remove(event,'$.data.reason','$.data.checks[0].reason','$.data.blockers[0].evidence')",
@@ -2514,29 +2521,119 @@ fn report_on_repair(s: &Store) {
     s.ok(f);
 }
 
-fn dismiss_on_repair(s: &Store, predecessor: Value) {
+fn dismissal(round: &str, predecessor: Value) -> Value {
     let mut dismissal = replay(&assess(), "dismiss");
     dismissal["judgment"] = json!("rejected");
-    dismissal["round_id"] = json!("repair");
+    dismissal["round_id"] = json!(round);
     dismissal["verifier"] = json!("arbiter");
     dismissal["predecessor"] = predecessor;
     dismissal["evidence"] = json!("dismissal");
-    s.ok(dismissal);
+    dismissal
+}
+
+fn dismiss_on_repair(s: &Store, predecessor: Value) {
+    s.ok(dismissal("repair", predecessor));
+}
+
+fn advisory_origin(s: &Store) {
+    s.single();
+    s.open("r");
+    let mut f = finish(&s.ok(reserve("r", "logic", "first")), "first");
+    let mut advisory = finding("reported");
+    advisory["severity"] = json!("advisory");
+    f["findings"] = json!([advisory]);
+    s.ok(f);
+    assert_eq!(s.ok(close("r"))["result"]["verdict"], "clean");
+}
+
+#[test]
+fn a_withdrawn_inherited_report_cannot_erase_an_independent_conflict() {
+    for version in ["fresh", "inherited"] {
+        for fix_first in [false, true] {
+            let s = Store::new();
+            s.policy(|p| p["limits"]["rounds"] = json!(5));
+            advisory_origin(&s);
+            report_on_repair(&s);
+            assert_eq!(s.ok(close("repair"))["result"]["verdict"], "blocked");
+            review_version(&s, "silent", "inherited");
+            cover_logic(&s, "silent");
+            assert_eq!(s.ok(close("silent"))["result"]["verdict"], "blocked");
+            review_version(&s, "decide", "revised");
+            let mut present = replay(&follow("decide", "still_present"), "present");
+            present["verifier"] = json!("other");
+            present["evidence"] = json!("still-present");
+            let mut observations = [follow("decide", "verified_fix"), present];
+            if !fix_first {
+                observations.reverse();
+            }
+            for q in observations {
+                s.ok(q);
+            }
+            s.ok(dismissal("decide", Value::Null));
+            assert_eq!(s.ok(close("decide"))["result"]["verdict"], "blocked");
+            review_version(&s, "return", version);
+            cover_logic(&s, "return");
+            s.ok(close("return"));
+            let v = s.inspect("return");
+            assert_eq!(v["result"]["coverage"], json!([1, 1]));
+            assert_eq!(v["result"]["verdict"], "blocked");
+            assert_eq!(
+                v["result"]["blockers"][0]["conflict_evidence"],
+                json!(["evidence-decide", "still-present"])
+            );
+        }
+    }
+}
+
+#[test]
+fn a_scoped_dismissal_cannot_supply_a_confirmation_on_another_comparison() {
+    let s = Store::new();
+    s.policy(|p| p["limits"]["rounds"] = json!(3));
+    advisory_origin(&s);
+    report_on_repair(&s);
+    s.ok(follow("repair", "verified_fix"));
+    dismiss_on_repair(&s, Value::Null);
+    s.ok(close("repair"));
+    s.open("original");
+    let mut confirmation = assess();
+    confirmation["round_id"] = json!("original");
+    confirmation["predecessor"] = json!("dismissal");
+    s.reject(confirmation.clone());
+    let mut f = finish(&s.ok(reserve("original", "logic", "fresh")), "fresh");
+    f["findings"] = json!([{"origin":"run-r","finding_id":"f","position":"reported",
+        "severity":"blocker","evidence":"fresh-proof"}]);
+    s.ok(f);
+    s.ok(confirmation);
+    let v = s.ok(close("original"));
+    assert_eq!(v["findings"][0]["judgment"], "confirmed");
+    assert_eq!(v["findings"][0]["credit"], "unique");
+}
+
+#[test]
+fn withdrawing_the_only_confirmed_report_suspends_recurrence_credit() {
+    let s = Store::new();
+    advisory_origin(&s);
+    report_on_repair(&s);
+    let mut confirmation = assess();
+    confirmation["round_id"] = json!("repair");
+    s.ok(confirmation);
+    s.ok(follow("repair", "verified_fix"));
+    dismiss_on_repair(&s, json!("verification-1"));
+    let v = s.ok(close("repair"));
+    assert_eq!(v["findings"][0]["judgment"], "pending");
+    separate_change(&s, "later");
+    s.ok(follow("later", "recurrence"));
+    let f = &s.ok(close("later"))["findings"][0];
+    assert_eq!(f["recurrences"], json!([]));
+    assert_eq!(f["pending_recurrences"], json!(["later"]));
+    assert_eq!(f["credit"], "none");
 }
 
 #[test]
 fn independent_objection_still_blocks_after_the_only_blocker_report_is_dismissed() {
     for fix_first in [false, true] {
         let s = Store::new();
-        s.single();
-        s.open("r");
-        let mut f = finish(&s.ok(reserve("r", "logic", "first")), "first");
-        let mut advisory = finding("reported");
-        advisory["severity"] = json!("advisory");
-        f["findings"] = json!([advisory]);
-        s.ok(f);
-        assert_eq!(s.ok(close("r"))["result"]["verdict"], "clean");
-
+        advisory_origin(&s);
         report_on_repair(&s);
         let mut contrary = replay(&follow("repair", "still_present"), "contrary");
         contrary["verifier"] = json!("second-verifier");
