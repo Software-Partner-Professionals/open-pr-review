@@ -155,6 +155,11 @@ partial or unknown inventory prevents reservation and leaves an inventory
 gap at close. Measurements describe the synthetic
 workload. They cannot prove an omitted input was reviewed.
 
+For change type, the trusted policy uses `code` for source and `campaign`,
+`offer` and `requirement` for documents. A combination of source and
+document types is mixed. Preserve every artifact ID. If any ID is outside
+these categories, report the change type as unknown.
+
 ### Independent verification
 
 Use nonnegative integers for verification_minutes, triage_minutes and
@@ -181,6 +186,9 @@ Preserve the original response and coverage. The omission blocks the
 handoff without a fictitious source or reviewer credit. A later fix
 cannot reinstate the affected clean result. A separate confirmed judgment
 is needed to award credit to any actual reporting sources.
+If another execution disputed this defect, preserve that dissent and
+record the omission against the execution that missed it. The original
+comparison remains the subject even when verification happens later.
 
 ### Receipt fields
 
@@ -214,6 +222,8 @@ is needed to award credit to any actual reporting sources.
   location, mechanism, category, consequence ID, evidence, severity (blocker
   or advisory) and position (reported or disputed). Only a defect can be a
   model blocker. Local assertions preserve their own fixed consequences.
+  A model may link an advisory source to a check, but cannot supply a
+  replacement consequence or submit a check as a model blocker.
   Group only independently matched claims. For a known finding in a
   previous run of this change, explicitly supply origin (original run ID).
   To link just a source, send origin, finding_id, evidence, severity and
@@ -224,6 +234,7 @@ is needed to award credit to any actual reporting sources.
   A verifier must be independent of the authors and reserved reviewers on
   both the original and the observed change, across all runs. This applies
   whether reservation or verification arrives first, including outstanding receipts.
+  Opening a new run with a prior verifier as author fails on either change.
   Record judgments and later observations during an open round. A later
   comparison can resolve a blocker with its own distinct evidence.
   Returning to a comparison that closed with an unresolved blocker

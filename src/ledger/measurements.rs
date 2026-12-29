@@ -33,10 +33,17 @@ pub fn describe(o: &mut Value, plan: &Value, brief: &Value, checks: &[Value]) {
             })
             .collect();
     }
-    let change_type = match (artifacts.contains("code"), artifacts.len()) {
-        (false, _) => "documents",
-        (true, 1) => "code",
-        _ => "mixed",
+    let change_type = if artifacts
+        .iter()
+        .any(|id| !matches!(*id, "code" | "offer" | "campaign" | "requirement"))
+    {
+        "unknown"
+    } else {
+        match (artifacts.contains("code"), artifacts.len()) {
+            (false, _) => "documents",
+            (true, 1) => "code",
+            _ => "mixed",
+        }
     };
     o["measurements"] = json!({"source":"synthetic","product":o["repository"],"revision":brief["revision"],
         "change_type":change_type,"artifacts":artifacts,"files":rules.len(),"inventory":"declared",

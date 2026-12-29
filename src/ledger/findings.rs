@@ -86,8 +86,14 @@ pub fn record(log: &mut Log, o: &Value, a: &Value, claims: &Value) -> Result<()>
             log.add(o, "finding", f.clone());
         }
         require(
-            claim["severity"] == "advisory" || matches!(key(&f["category"])?, "check" | "defect"),
+            claim["severity"] == "advisory"
+                || f["category"] == "defect"
+                || a.get("check").is_some(),
             "invalid blocker category",
+        )?;
+        require(
+            f["category"] != "check" || !full || *consequence == f["consequence"],
+            "conflicting check consequence",
         )?;
         let mut source = json!({"origin":origin,"finding_id":claim["finding_id"],"severity":claim["severity"],"change_id":o["change_id"],
             "position":claim["position"],"evidence":claim["evidence"],"comparison_id":o["comparison_id"],
@@ -135,8 +141,8 @@ fn omission(log: &Log, o: &Value, q: &Value) -> Result<Option<(Value, Value)>> {
     }
     if let Some(f) = find(log, q) {
         require(
-            original["comparison_id"] == f["comparison_id"],
-            "wrong omission comparison",
+            original["comparison_id"] == f["comparison_id"] && f["category"] == "defect",
+            "expected a defect on the omitted comparison",
         )?;
         fields(m, "round_id executions")?;
         return Ok(None);
@@ -247,6 +253,9 @@ pub fn review(log: &mut Log, o: &Value, q: &Value) -> Result<()> {
         .filter(|e| e["kind"] == "assessed")
         .collect();
     let reported_blocker = f.get("omitted_round").is_some()
+        || assessments
+            .iter()
+            .any(|e| e["data"]["judgment"] == "omission")
         || sources
             .iter()
             .any(|e| e["data"]["position"] == "reported" && e["data"]["severity"] == "blocker");
@@ -267,7 +276,7 @@ pub fn review(log: &mut Log, o: &Value, q: &Value) -> Result<()> {
             ),
             "invalid judgment",
         )?;
-        if q["judgment"] == "confirmed" || q["judgment"] == "omission" {
+        if q["judgment"] == "confirmed" {
             require(reported_blocker, "cannot confirm advisory")?;
         }
         d["version"] = json!(assessments.len() + 1);
@@ -374,6 +383,21 @@ pub fn invalidated(log: &Log, o: &Value) -> Result<bool> {
         .iter()
         .filter(|e| e["data"]["change_id"] == o["change_id"])
         .collect();
+    for e in &later {
+        let d = &e["data"];
+        // A known finding has no second finding event. An omission is
+        // evidence against the reviewed round, not the discovery round.
+        if e["kind"] == "assessed" && d["judgment"] == "omission" {
+            let missed = log.opening(key(&d["omission"]["round_id"])?)?;
+            if missed["comparison_id"] == o["comparison_id"]
+                || prefix
+                    .iter()
+                    .any(|entry| entry["round_id"] == missed["round_id"])
+            {
+                return Ok(true);
+            }
+        }
+    }
     if later.iter().any(|e| {
         let d = &e["data"];
         // A delayed result belongs to the round that reserved it. All
@@ -445,7 +469,9 @@ impl Decision<'_> {
         };
         if let Some(d) = source {
             f["evidence"] = d["evidence"].clone();
-            f["consequence"] = d["consequence"].clone();
+            if let Some(consequence) = d.get("consequence") {
+                f["consequence"] = consequence.clone();
+            }
         }
     }
 }
@@ -468,7 +494,10 @@ impl<'a> Timeline<'a> {
     }
 
     fn report(&mut self, d: &'a Value) -> Result<()> {
-        let comparison = key(&d["comparison_id"])?;
+        self.report_on(key(&d["comparison_id"])?, d)
+    }
+
+    fn report_on(&mut self, comparison: &'a str, d: &'a Value) -> Result<()> {
         self.reports.insert(comparison, d);
         self.rejection = None;
         self.decide(comparison)
@@ -709,13 +738,23 @@ fn project_at(
                         }
                     }
                 }
-                Some("assessed")
-                    if assessment.is_some_and(|last| last["event_id"] == row["event_id"]) =>
-                {
-                    if d["judgment"] == "confirmed" || d["judgment"] == "rejected" {
-                        unverified.clear();
+                Some("assessed") => {
+                    if d["judgment"] == "omission"
+                        && f["evidence"] != d["evidence"]
+                        && d["change_id"] == *change
+                        && !dismissed
+                    {
+                        // Preserve the original finding and dissent. The
+                        // verifier is evidence, never a reporting reviewer.
+                        blocker = true;
+                        timeline.report_on(key(&e["data"]["comparison_id"])?, d)?;
                     }
-                    dismissed = false;
+                    if assessment.is_some_and(|last| last["event_id"] == row["event_id"]) {
+                        if d["judgment"] == "confirmed" || d["judgment"] == "rejected" {
+                            unverified.clear();
+                        }
+                        dismissed = false;
+                    }
                 }
                 Some("observed") => {
                     if matches!(d["outcome"].as_str(), Some("recurrence" | "regression")) {

@@ -2562,3 +2562,138 @@ fn correction_on_the_repaired_comparison_can_withdraw_its_own_dismissal() {
     assert_eq!(s.ok(close("final"))["result"]["verdict"], "clean");
     assert_eq!(s.inspect("repair")["state"], "unverified");
 }
+
+#[test]
+fn fresh_runs_cannot_turn_a_verifier_into_an_author() {
+    let s = Store::new();
+    s.single();
+    s.open("r");
+    let mut f = finish(&s.ok(reserve("r", "logic", "e")), "e");
+    f["findings"] = json!([finding("reported")]);
+    s.ok(f);
+    let mut dismissal = assess();
+    dismissal["judgment"] = json!("rejected");
+    s.ok(dismissal);
+    let first = s.ok(close("r"));
+    assert_eq!(first["result"]["verdict"], "clean");
+    let mut next = open("later", "three");
+    next["author"] = json!("independent");
+    s.reject(next.clone());
+    assert_eq!(s.inspect("r"), first);
+    next["author"] = json!("other-writer");
+    s.ok(next);
+    cover_logic(&s, "later");
+    assert_eq!(s.ok(close("later"))["result"]["verdict"], "clean");
+}
+
+#[test]
+fn an_observer_cannot_author_either_side_of_a_recurrence() {
+    let s = Store::new();
+    confirmed_origin(&s);
+    review_version(&s, "fix", "fixed");
+    s.ok(follow("fix", "verified_fix"));
+    s.ok(close("fix"));
+    separate_change(&s, "other");
+    let mut observation = follow("other", "recurrence");
+    observation["verifier"] = json!("observer");
+    s.ok(observation);
+    s.ok(close("other"));
+    let mut next = open("later", "three");
+    next["author"] = json!("observer");
+    s.reject(next.clone());
+    next["brief"]["change_id"] = json!("other");
+    s.reject(next.clone());
+    next["brief"]["change_id"] = json!("unrelated");
+    s.ok(next);
+}
+
+#[test]
+fn dissent_cannot_hide_a_verified_omission_in_another_assessment() {
+    for late in [false, true] {
+        let s = Store::new();
+        s.open("r");
+        let mut f = finish(&s.ok(reserve("r", "logic", "dissent")), "dissent");
+        f["findings"] = json!([finding("disputed")]);
+        s.ok(f);
+        s.ok(finish(&s.ok(reserve("r", "resilience", "e")), "e"));
+        let round = if late {
+            assert_eq!(s.ok(close("r"))["result"]["verdict"], "clean");
+            review_version(&s, "later", "repaired");
+            "later"
+        } else {
+            "r"
+        };
+        let mut q = omission(round);
+        q["omission"] = json!({"round_id":"r","executions":["dissent"]});
+        s.reject(q.clone());
+        q["omission"]["executions"] = json!(["e"]);
+        s.ok(q.clone());
+        s.ok(replay(&q, "repeat"));
+        let v = s.inspect(round);
+        let b = &v["findings"][0];
+        assert_eq!(b["status"], "open");
+        assert_eq!(b["severity"], "blocker");
+        assert_eq!(b["credit"], "none");
+        assert_eq!(b["evidence"], "verification-1");
+        assert_eq!(b["sources"].as_array().unwrap().len(), 1);
+        assert_eq!(b["sources"][0]["position"], "disputed");
+        if late {
+            s.ok(follow(round, "verified_fix"));
+            s.ok(close(round));
+            assert_eq!(s.inspect("r")["state"], "unverified");
+        } else {
+            s.ok(close("r"));
+            let result = &s.inspect("r")["result"];
+            assert_eq!(result["coverage"], json!([2, 2]));
+            assert_eq!(result["verdict"], "blocked");
+        }
+    }
+}
+
+#[test]
+fn model_receipts_cannot_replace_the_consequence_of_a_local_check() {
+    let s = Store::new();
+    s.single();
+    let mut bad = open("bad", "four");
+    bad["brief"]["change_id"] = json!("retry-7");
+    s.ok(bad);
+    let before = s.ok(close("bad"));
+    let check = &before["findings"][0];
+    s.open("next");
+    let mut f = finish(&s.ok(reserve("next", "logic", "e")), "e");
+    let link = json!({"origin":check["origin"],"finding_id":check["finding_id"],
+        "evidence":"corroboration","severity":"blocker","position":"reported"});
+    let mut full = link.clone();
+    for field in ["rule", "location", "mechanism", "category"] {
+        full[field] = check[field].clone();
+    }
+    full["consequence"] = json!("other-impact");
+    f["findings"] = json!([full]);
+    s.reject(f.clone());
+    f["findings"] = json!([link]);
+    s.reject(f.clone());
+    f["findings"][0]["severity"] = json!("advisory");
+    s.ok(f);
+    let after = s.ok(close("next"));
+    assert_eq!(after["result"]["verdict"], "blocked");
+    assert_eq!(
+        after["result"]["blockers"][0]["consequence"],
+        check["consequence"]
+    );
+}
+
+#[test]
+fn unknown_artifact_types_are_not_classified_by_filename() {
+    for (label, expected) in [
+        ("code", "code"),
+        ("offer", "documents"),
+        ("rust-test", "unknown"),
+    ] {
+        let s = Store::new();
+        s.policy(|p| p["rules"]["src/client.py"]["artifact"] = json!(label));
+        s.open("r");
+        let m = &s.inspect("r")["opened"]["measurements"];
+        assert_eq!(m["artifacts"], json!([label]));
+        assert_eq!(m["change_type"], expected);
+    }
+}

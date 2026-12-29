@@ -117,14 +117,7 @@ pub fn reserve(log: &mut Log, o: &Value, q: &Value) -> Result<()> {
         log.rounds(&o["change_id"])
             .all(|prior| prior["author"] != reviewer)
             && inventory_gap(o).is_none()
-            && !log.events.iter().any(|e| {
-                matches!(e["kind"].as_str(), Some("assessed" | "observed"))
-                    && e["data"]["verifier"] == reviewer
-                    && (e["data"]["change_id"] == o["change_id"]
-                        || log
-                            .rounds(&o["change_id"])
-                            .any(|start| start["run_id"] == e["data"]["origin"]))
-            })
+            && !log.verified(&o["change_id"], reviewer)
             && o["clarification"] == json!([])
             && log.of(round, "checked").all(|c| c["outcome"] == "passed"),
         "not eligible for review",

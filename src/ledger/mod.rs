@@ -12,6 +12,19 @@ use std::{
 use store::Log;
 
 impl Log {
+    // A follow-up involves both the change under observation and the
+    // change where the finding originated, even across different runs.
+    fn verified(&self, change: &Value, actor: &str) -> bool {
+        self.events.iter().any(|e| {
+            matches!(e["kind"].as_str(), Some("assessed" | "observed"))
+                && e["data"]["verifier"] == actor
+                && (e["data"]["change_id"] == *change
+                    || self
+                        .rounds(change)
+                        .any(|start| start["run_id"] == e["data"]["origin"]))
+        })
+    }
+
     fn of<'a>(&'a self, round: &'a str, kind: &'a str) -> impl Iterator<Item = &'a Value> {
         self.events
             .iter()
@@ -99,6 +112,10 @@ fn open(log: &mut Log, q: &Value, catalog: &Value, policy: &Value) -> Result<()>
     o["configuration"] = pins(policy, catalog)?;
     o["ledger"] = json!(1);
     o["author"] = json!(author);
+    require(
+        !log.verified(&o["change_id"], author),
+        "author previously verified this change",
+    )?;
     if let Some(work) = q.get("workload") {
         measurements::workload(&mut o, work)?;
     }
