@@ -434,11 +434,14 @@ pub fn invalidated(log: &Log, o: &Value) -> Result<bool> {
     }
     // Replay the original prefix with withdrawals and counterevidence.
     // Only the projection knows which reports were independently dismissed.
-    Ok(
-        project_at(prefix, &o["change_id"], &o["comparison_id"], &later)?
-            .iter()
-            .any(|f| f["severity"] == "blocker" && f["status"] != "resolved"),
-    )
+    Ok(project_at(
+        &log.events,
+        &o["change_id"],
+        &o["comparison_id"],
+        prefix.len(),
+    )?
+    .iter()
+    .any(|f| f["severity"] == "blocker" && f["status"] != "resolved"))
 }
 
 // Replay openings as well as evidence. Returning to a known defective
@@ -573,7 +576,7 @@ impl<'a> Timeline<'a> {
 
 pub fn project(log: &Log, change: &Value) -> Result<Vec<Value>> {
     let current = &log.rounds(change).last().ok_or("missing change")?["comparison_id"];
-    project_at(&log.events, change, current, &[])
+    project_at(&log.events, change, current, log.events.len())
 }
 
 // A rejection of a challenge on an independently fixed comparison settles
@@ -696,11 +699,19 @@ fn valid_fix(
 }
 
 fn project_at(
-    events: &[Value],
+    history: &[Value],
     change: &Value,
     current: &Value,
-    later: &[&Value],
+    end: usize,
 ) -> Result<Vec<Value>> {
+    let (events, tail) = history.split_at(end);
+    // Keep absolute positions when testing which later reports a scoped
+    // dismissal covered, even with other changes interleaved in the log.
+    let later = tail
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row["data"]["change_id"] == *change)
+        .map(|(i, row)| (end + i, row));
     let mut projected = vec![];
     for e in events.iter().filter(|e| e["kind"] == "finding") {
         let mut f = e["data"].clone();
@@ -712,7 +723,8 @@ fn project_at(
         // Apply withdrawals to the original prefix without importing later
         // judgments or dropping dismissals on other comparisons.
         let mut assessments = Assessments::for_finding(events, &f);
-        for row in later {
+        let mut later_assessments = None;
+        for (_, row) in later.clone() {
             if row["kind"] == "assessed" && same(&f, &row["data"]) {
                 assessments.withdraw_rejections(&row["data"], &f);
             }
@@ -819,7 +831,7 @@ fn project_at(
                         // present on any subsequent revisit to its revision.
                         // Never import a later resolution into the prefix.
                         if d["outcome"] == "verified_fix" {
-                            for proof in later.iter().filter(|e| {
+                            for (i, proof) in later.clone().filter(|(_, e)| {
                                 same(d, &e["data"])
                                     && e["data"]["comparison_id"] == d["comparison_id"]
                             }) {
@@ -828,7 +840,13 @@ fn project_at(
                                     && evidence["outcome"] == "still_present"
                                 {
                                     timeline.observe(proof)?;
-                                } else if blocker_report(proof) {
+                                } else if blocker_report(proof)
+                                    && !later_assessments
+                                        .get_or_insert_with(|| {
+                                            Assessments::for_finding(history, &f)
+                                        })
+                                        .rejected_challenge(i, evidence)
+                                {
                                     timeline.report(evidence)?;
                                 }
                             }

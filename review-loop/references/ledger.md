@@ -307,6 +307,10 @@ checks for later withdrawals and for challenges to that specific fix,
 including a fix inherited from an earlier comparison. Apply the withdrawals
 throughout the original sequence so a return to a defective comparison
 cannot depend on an obsolete rejection.
+For an inherited fix, exclude a later challenge to the earlier version
+once independently dismissed there. This does not excuse a delayed
+receipt from an attempt already outstanding at close, remove an independent
+observation, or restore a handoff challenged on its own comparison.
 Later repairs cannot supply the evidence missing from that earlier round.
 Credit counts distinct reporting reviewer IDs across jobs and retries.
 One reviewer can supply several sources for the same discovery. Retain

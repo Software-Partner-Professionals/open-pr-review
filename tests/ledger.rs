@@ -1681,6 +1681,61 @@ fn historical_handoffs_require_their_own_still_valid_resolution() {
 }
 
 #[test]
+fn historical_replay_respects_the_scope_and_timing_of_a_dismissed_challenge() {
+    for kind in ["outstanding", "independent", "new"] {
+        let s = Store::new();
+        s.policy(|p| p["limits"]["rounds"] = json!(5));
+        confirmed_origin(&s);
+        s.policy(|p| p["rules"]["src/client.py"]["assignments"] = json!(["logic", "compare"]));
+        let fixed = review_version(&s, "fix", "revised");
+        s.ok(follow("fix", "verified_fix"));
+        cover_logic(&s, "fix");
+        let reserve_on = if kind == "outstanding" {
+            "fix"
+        } else {
+            "repair"
+        };
+        let challenge = || {
+            let mut q = reserve(reserve_on, "compare", "late");
+            q["batch"] = json!({"batch_id":"batch","request_id":"one"});
+            let mut receipt = finish(&s.ok(q), "late");
+            receipt["findings"] = json!([{"origin":"run-r","finding_id":"f","position":"reported",
+                "severity":"blocker","evidence":"challenge-proof"}]);
+            receipt
+        };
+        let delayed = (kind == "outstanding").then(challenge);
+        assert_eq!(s.ok(close("fix"))["result"]["verdict"], "clean");
+        review_version(&s, "inherited", "version-c");
+        cover_logic(&s, "inherited");
+        let original = s.ok(close("inherited"));
+        assert_eq!(original["result"]["verdict"], "clean");
+        assert_eq!(review_version(&s, "repair", "revised"), fixed);
+        s.ok(delayed.unwrap_or_else(challenge));
+        assert_eq!(s.inspect("inherited")["state"], "unverified");
+        dismiss_on_repair(&s, json!("verification-1"));
+        if kind == "independent" {
+            s.ok(follow("repair", "still_present"));
+        }
+        cover_logic(&s, "repair");
+        s.ok(close("repair"));
+        // Resolve any current objection so only the historical proof matters.
+        review_version(&s, "last", "version-d");
+        s.ok(follow("last", "verified_fix"));
+        cover_logic(&s, "last");
+        assert_eq!(s.ok(close("last"))["result"]["verdict"], "clean");
+        let v = s.inspect("inherited");
+        assert_eq!(v["findings"][0]["sources"].as_array().unwrap().len(), 2);
+        if kind == "new" {
+            assert_eq!(v["state"], "closed");
+            assert_eq!(v["result"], original["result"]);
+        } else {
+            assert_eq!(v["state"], "unverified");
+            assert!(v["result"].is_null());
+        }
+    }
+}
+
+#[test]
 fn historical_replay_removes_a_retracted_rejection_before_replaying_fixes() {
     let s = Store::new();
     s.policy(|p| p["limits"]["rounds"] = json!(5));
