@@ -353,7 +353,7 @@ fn apply(log: &mut Log, q: &Value, config: &Path, policy: &Value) -> Result<Valu
 }
 
 pub fn run(config: &Path, input: &Path, file: &Path) -> Result<Value> {
-    let q = read(input)?;
+    let mut q = read(input)?;
     require(q["schema"] == 1, "incompatible request")?;
     let policy = read(&config.join("policy.json"))?;
     let repository = key(&policy["repository"])?;
@@ -368,6 +368,9 @@ pub fn run(config: &Path, input: &Path, file: &Path) -> Result<Value> {
             return Ok(json!({"schema":1,"history_id":log.id,"repository":repository}));
         }
         require(q["history_id"] == log.id, "wrong history ID")?;
+        if q["op"] == "finish" && q["outcome"] == "assessed" {
+            accounting::normalize_assessment(log, &mut q)?;
+        }
         apply(log, &q, config, &policy)
     })
 }

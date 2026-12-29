@@ -124,9 +124,7 @@ fn omission(log: &Log, o: &Value, q: &Value) -> Result<Option<(Value, Value)>> {
     let round = key(&m["round_id"])?;
     let original = log.opening(round)?;
     require(
-        original["ledger"] == 1
-            && original["change_id"] == o["change_id"]
-            && original["run_id"] == q["origin"],
+        original["ledger"] == 1 && original["change_id"] == o["change_id"],
         "wrong omission origin",
     )?;
     for execution in names(&m["executions"])? {
@@ -141,12 +139,15 @@ fn omission(log: &Log, o: &Value, q: &Value) -> Result<Option<(Value, Value)>> {
     }
     if let Some(f) = find(log, q) {
         require(
-            original["comparison_id"] == f["comparison_id"] && f["category"] == "defect",
+            original["change_id"] == f["change_id"]
+                && original["comparison_id"] == f["comparison_id"]
+                && f["category"] == "defect",
             "expected a defect on the omitted comparison",
         )?;
         fields(m, "round_id executions")?;
         return Ok(None);
     }
+    require(original["run_id"] == q["origin"], "wrong omission origin")?;
     fields(m, "round_id executions rule location mechanism consequence")?;
     let mut f = json!({"origin":q["origin"],"finding_id":q["finding_id"],
         "change_id":original["change_id"],"comparison_id":original["comparison_id"],
@@ -734,6 +735,10 @@ fn project_at(
                             unverified.insert(key(&d["execution"])?);
                         }
                         if !dismissed && d["change_id"] == *change {
+                            // Keep the supporting impact when later independent
+                            // observations replace the evidence, even if a
+                            // dissent created the initial finding event.
+                            f["consequence"] = d["consequence"].clone();
                             timeline.report(d)?;
                         }
                     }

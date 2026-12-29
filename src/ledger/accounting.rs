@@ -84,11 +84,7 @@ pub fn account(log: &Log, o: &Value) -> Result<Value> {
             tokens += total;
         } else {
             unmeasured.push(id);
-            let mut minimum = number(&a["token_limit"])?;
-            let counters =
-                ["input", "output", "cached", "reasoning"].map(|k| usage[k].as_u64().unwrap_or(0));
-            minimum = minimum.max(counters.iter().sum());
-            tokens += minimum;
+            tokens += number(&a["token_limit"])?.max(measurements::unmeasured_tokens(usage));
         }
     }
     let committed = confirmed + written_off + holds.values().sum::<u64>();
@@ -208,6 +204,19 @@ fn attempt<'a>(log: &'a Log, q: &Value) -> Result<&'a Value> {
         .map(|e| &e["data"])
         .ok_or_else(|| "unknown attempt".into())
 }
+// Use the pinned job's order before fingerprinting. Redelivery in another
+// order then matches even a receipt stored by an earlier release.
+pub fn normalize_assessment(log: &Log, q: &mut Value) -> Result<()> {
+    let a = attempt(log, q)?;
+    let mut supplied = names(&q["scope"])?;
+    let mut expected = names(&a["scope"])?;
+    supplied.sort_unstable();
+    expected.sort_unstable();
+    require(supplied == expected, "assessment scope mismatch")?;
+    q["scope"] = a["scope"].clone();
+    Ok(())
+}
+
 pub fn finish(log: &mut Log, o: &Value, q: &Value) -> Result<()> {
     let keys = "execution assignment comparison_id job purpose mode batch provider_result observed_model observed_revision effective dispatch outcome scope usage charge findings";
     if let Some(reason) = q.get("stop_reason") {

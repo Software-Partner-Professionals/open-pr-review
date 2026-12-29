@@ -103,6 +103,22 @@ pub fn workload(o: &mut Value, work: &Value) -> Result<()> {
     Ok(())
 }
 
+// Input and output never overlap. A reported total must cover at least
+// the larger counter in each pair. With unknown overlap and no total,
+// reserve conservatively as though the counters were disjoint.
+fn token_bound(v: &Value, overlap: bool) -> u64 {
+    let pair = |primary: &str, detail: &str| {
+        let a = v[primary].as_u64().unwrap_or(0);
+        let b = v[detail].as_u64().unwrap_or(0);
+        if overlap { a.max(b) } else { a + b }
+    };
+    pair("input", "cached") + pair("output", "reasoning")
+}
+
+pub fn unmeasured_tokens(v: &Value) -> u64 {
+    token_bound(v, v["overlap"] == true)
+}
+
 pub fn usage(v: &Value) -> Result<()> {
     for (k, n) in fields(
         v,
@@ -128,15 +144,7 @@ pub fn usage(v: &Value) -> Result<()> {
         }
     }
     if let Some(total) = v["total"].as_u64() {
-        let mut minimum = 0;
-        for field in ["input", "output", "cached", "reasoning"] {
-            let tokens = v[field].as_u64().unwrap_or(0);
-            if v["overlap"] == false || matches!(field, "input" | "output") {
-                minimum += tokens;
-            } else {
-                minimum = minimum.max(tokens);
-            }
-        }
+        let minimum = token_bound(v, v["overlap"] != false);
         require(total >= minimum, "inconsistent token total")?;
     }
     Ok(())

@@ -1165,6 +1165,13 @@ fn dissent_first_keeps_supporting_evidence_and_severity() {
         assert_eq!(f["evidence"], "analysis-1");
         assert_eq!(f["consequence"], "fourth-call");
         assert_eq!(f["sources"].as_array().unwrap().len(), 2);
+        review_version(&s, "later", "still-bad");
+        s.ok(follow("later", "still_present"));
+        s.ok(close("later"));
+        let later = s.inspect("later");
+        let b = &later["result"]["blockers"][0];
+        assert_eq!(b["evidence"], "evidence-later");
+        assert_eq!(b["consequence"], "fourth-call");
     }
 }
 
@@ -2696,4 +2703,124 @@ fn unknown_artifact_types_are_not_classified_by_filename() {
         assert_eq!(m["artifacts"], json!([label]));
         assert_eq!(m["change_type"], expected);
     }
+}
+
+#[test]
+fn omission_can_refer_to_another_run_of_the_same_comparison() {
+    for position in ["disputed", "reported"] {
+        for changed in [true, false] {
+            let s = Store::new();
+            s.single();
+            s.open("r");
+            cover_logic(&s, "r");
+            s.ok(close("r"));
+            if changed {
+                review_version(&s, "different", "new");
+            } else {
+                s.open("different");
+            }
+            let mut f = finish(&s.ok(reserve("different", "logic", "e2")), "e2");
+            f["findings"] = json!([finding(position)]);
+            s.ok(f);
+            let mut decision = omission("different");
+            decision["origin"] = json!("run-different");
+            decision["omission"] = json!({"round_id":"r","executions":["r"]});
+            if changed {
+                s.reject(decision);
+                continue;
+            }
+            s.ok(decision);
+            s.ok(close("different"));
+            let v = s.inspect("different");
+            assert_eq!(v["findings"].as_array().unwrap().len(), 1);
+            assert_eq!(v["findings"][0]["sources"][0]["position"], position);
+            assert_eq!(v["result"]["verdict"], "blocked");
+            assert_eq!(s.inspect("r")["state"], "unverified");
+        }
+    }
+}
+
+#[test]
+fn token_counters_overlap_only_within_their_own_direction() {
+    for overlap in [json!(true), json!(false), json!("unknown")] {
+        let s = Store::new();
+        s.policy(|p| p["limits"]["tokens"] = json!(2500));
+        s.open("r");
+        let mut f = finish(&s.ok(reserve("r", "logic", "e")), "e");
+        for (input, output, cached, reasoning) in [
+            (json!("unknown"), json!(1000), json!(1000), json!("unknown")),
+            (json!(1000), json!("unknown"), json!("unknown"), json!(1000)),
+        ] {
+            let u = &mut f["usage"];
+            u["overlap"] = overlap.clone();
+            u["input"] = input;
+            u["output"] = output;
+            u["cached"] = cached;
+            u["reasoning"] = reasoning;
+            u["total"] = json!(1000);
+            s.reject(f.clone());
+        }
+        f["usage"]["total"] = json!(2000);
+        s.ok(f);
+        assert_eq!(s.inspect("r")["account"]["tokens_against_cap"], 2000);
+        s.reject(reserve("r", "resilience", "next"));
+    }
+}
+
+#[test]
+fn unavailable_token_totals_preserve_holds_without_double_counting_known_overlap() {
+    for (overlap, expected) in [
+        (json!(true), 1600),
+        (json!(false), 2800),
+        (json!("unknown"), 2800),
+    ] {
+        let s = Store::new();
+        s.open("r");
+        let mut f = finish(&s.ok(reserve("r", "logic", "e")), "e");
+        let u = &mut f["usage"];
+        u["overlap"] = overlap;
+        u["input"] = json!(1000);
+        u["cached"] = json!(800);
+        u["output"] = json!(600);
+        u["reasoning"] = json!(400);
+        u["total"] = json!("unknown");
+        s.ok(f);
+        assert_eq!(s.inspect("r")["account"]["tokens_against_cap"], expected);
+    }
+}
+
+#[test]
+fn multi_scope_assessments_match_and_replay_by_membership() {
+    let mut s = Store::setup("launch");
+    s.init();
+    s.ok(open("docs", "documents"));
+    let mut f = finish(&s.ok(reserve("docs", "claims", "e")), "e");
+    let scope = f["scope"].clone();
+    assert_eq!(scope.as_array().unwrap().len(), 2);
+    for bad in [
+        json!([scope[0]]),
+        json!([scope[0], scope[0]]),
+        json!([scope[0], scope[1], "extra"]),
+        json!([scope[0], "other"]),
+    ] {
+        f["scope"] = bad;
+        s.reject(f.clone());
+    }
+    f["scope"] = json!([scope[1], scope[0]]);
+    f["findings"] = json!([finding("reported")]);
+    s.ok(f.clone());
+    f["scope"] = scope.clone();
+    s.ok(f.clone());
+    s.ok(replay(&f, "again"));
+    s.ok(close("docs"));
+    let v = s.inspect("docs");
+    assert_eq!(v["result"]["covered"]["claims"], scope);
+    assert_eq!(
+        v["result"]["blockers"][0]["sources"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(v["account"]["cost"]["confirmed_cents"], 10);
 }

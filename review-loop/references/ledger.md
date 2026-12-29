@@ -189,6 +189,9 @@ is needed to award credit to any actual reporting sources.
 If another execution disputed this defect, preserve that dissent and
 record the omission against the execution that missed it. The original
 comparison remains the subject even when verification happens later.
+For a known finding, use its origin run even if a different run missed
+it on the same change and comparison. For a new finding, use the run
+of the missed round as its origin.
 
 ### Receipt fields
 
@@ -200,7 +203,9 @@ comparison remains the subject even when verification happens later.
   timeout, cancelled, failed, expired, obsolete or invalid. Supply the
   optional stop_reason ID (for example queue_deadline). Missing failure
   reasons remain unknown. Supply scope
-  as delivered ID list. Only a sent, explicitly assessed, matching Sync
+  as delivered ID list. An assessment must contain every assigned scope
+  exactly once. Store it in assignment order so reordering alone preserves
+  the receipt identity. Only a sent, explicitly assessed, matching Sync
   review with complete scope can cover a mandatory assignment.
 * Supply usage with input, output, cached, reasoning and total tokens,
   overlap (boolean), queue_ms, processing_ms, elapsed_ms, feedback_ms,
@@ -208,7 +213,12 @@ comparison remains the subject even when verification happens later.
   use an object with weights, quantization, runtime, hardware_class (cpu,
   gpu, accelerator or unknown) and compute_ms. Use nonnegative integer
   measurements or the explicit markers unknown, unsupported and inapplicable.
-  An unavailable total keeps at least the reserved token limit against the cap.
+  Input and output are disjoint. With overlap, cached tokens count within
+  input and reasoning within output. Count the larger known counter in
+  each pair. With no overlap, add all four. An unavailable total keeps at
+  least the reserved token limit against the cap. If overlap is unknown,
+  require any reported total to cover both pair maxima and reserve the
+  sum of all known counters when the total is missing.
 * Supply charge with status, cents and evidence. Use unknown with two nulls
   or estimated or confirmed with a nonnegative integer and evidence ID.
   Amounts use USD scale 2 and the attempt's pinned price version.
