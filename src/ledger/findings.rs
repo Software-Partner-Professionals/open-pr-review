@@ -95,6 +95,16 @@ pub fn record(log: &mut Log, o: &Value, a: &Value, claims: &Value) -> Result<()>
             f["category"] != "check" || !full || *consequence == f["consequence"],
             "conflicting check consequence",
         )?;
+        // A delayed source (including dissent) must respect the same
+        // separation as a verification recorded after the receipt.
+        require(
+            !log.events.iter().any(|row| {
+                matches!(row["kind"].as_str(), Some("assessed" | "observed"))
+                    && same(&row["data"], &f)
+                    && row["data"]["evidence"] == claim["evidence"]
+            }),
+            "verification needs distinct evidence",
+        )?;
         let mut source = json!({"origin":origin,"finding_id":claim["finding_id"],"severity":claim["severity"],"change_id":o["change_id"],
             "position":claim["position"],"evidence":claim["evidence"],"comparison_id":o["comparison_id"],
             "consequence":if full{consequence}else{&f["consequence"]}});

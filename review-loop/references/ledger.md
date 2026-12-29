@@ -245,6 +245,10 @@ of the missed round as its origin.
   both the original and the observed change, across all runs. This applies
   whether reservation or verification arrives first, including outstanding receipts.
   Opening a new run with a prior verifier as author fails on either change.
+  Keep each verification evidence ID distinct from all sources of the
+  same finding, including dissent. A collision rejects the later request
+  in full, even when it is a delayed receipt. The rejected request
+  leaves coverage and outstanding holds unchanged.
   Record judgments and later observations during an open round. A later
   comparison can resolve a blocker with its own distinct evidence.
   Returning to a comparison that closed with an unresolved blocker

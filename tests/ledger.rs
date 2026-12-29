@@ -1129,6 +1129,51 @@ fn cross_run_sources_follow_the_explicit_origin() {
 }
 
 #[test]
+fn source_and_verifier_evidence_must_differ_in_either_arrival_order() {
+    for observe in [false, true] {
+        for source_first in [true, false] {
+            let s = Store::new();
+            s.open("r");
+            let mut first = finish(&s.ok(reserve("r", "logic", "first")), "first");
+            first["findings"] = json!([finding("reported")]);
+            s.ok(first);
+            let (round, verification) = if observe {
+                s.ok(close("r"));
+                review_version(&s, "repair", "version-b");
+                cover_logic(&s, "repair");
+                ("repair", follow("repair", "verified_fix"))
+            } else {
+                let mut rejection = assess();
+                rejection["judgment"] = json!("rejected");
+                ("r", rejection)
+            };
+            let mut receipt = finish(&s.ok(reserve(round, "resilience", "late")), "late");
+            receipt["findings"] = json!([{"origin":"run-r","finding_id":"f","position":"disputed",
+                "severity":"blocker","evidence":verification["evidence"]}]);
+            let (accepted, collision) = if source_first {
+                (receipt, verification)
+            } else {
+                (verification, receipt)
+            };
+            s.ok(accepted);
+            let before = s.inspect(round);
+            s.reject(collision);
+            assert_eq!(s.inspect(round), before);
+            s.ok(close(round));
+            let v = s.inspect(round);
+            if source_first {
+                assert_eq!(v["result"]["coverage"], json!([2, 2]));
+                assert_eq!(v["result"]["verdict"], "blocked");
+            } else {
+                assert_eq!(v["result"]["coverage"], json!([1, 2]));
+                assert_eq!(v["result"]["verdict"], "incomplete");
+                assert_eq!(v["account"]["cost"]["holds"]["late"], 200);
+            }
+        }
+    }
+}
+
+#[test]
 fn fix_needs_separate_evidence_and_current_inventory() {
     for status in ["complete", "partial"] {
         let s = Store::new();
