@@ -124,7 +124,7 @@ fn legacy_open(o: &Value, repository: &str) -> Result<()> {
     require(scopes.is_empty(), "missing required scope")
 }
 
-fn legacy_check(d: &Value, clarify: bool) -> Result<()> {
+fn legacy_check(d: &Value, clarify: bool, masked: bool) -> Result<()> {
     fields(d, "check scope source artifact op outcome reason")?;
     key(&d["source"])?;
     key(&d["artifact"])?;
@@ -151,11 +151,31 @@ fn legacy_check(d: &Value, clarify: bool) -> Result<()> {
                 names(&r["missing"])?
             };
             let extra = r["extra"].as_array().ok_or("missing extras")?;
+            // Smoke consumes a required item on its first appearance.
+            // Duplicates may be extra, but a missing item never can.
+            let absent: BTreeSet<_> = missing
+                .iter()
+                .map(|id| {
+                    if masked {
+                        digest(&json!(id))
+                    } else {
+                        id.to_string()
+                    }
+                })
+                .collect();
+            let mut previous = None;
             for item in extra {
-                key(item)?;
+                let id = key(item)?;
+                require(!absent.contains(id), "missing item also recorded as extra")?;
+                // Masking preserves the order of the original IDs.
+                require(
+                    masked || previous <= Some(id),
+                    "unexpected extra item order",
+                )?;
+                previous = Some(id);
             }
             require(
-                r["count_matches"] == (missing.len() == extra.len()),
+                missing.is_sorted() && r["count_matches"] == (missing.len() == extra.len()),
                 "conflicting item counts",
             )?;
             missing.is_empty() && extra.is_empty()
@@ -220,7 +240,7 @@ fn legacy(rows: &[Value], repository: &str) -> Result<()> {
                     && d["check"] == pin["check"],
                 "missing check",
             )?;
-            legacy_check(d, o["clarification"] != json!([]))?;
+            legacy_check(d, o["clarification"] != json!([]), event["masked"] == true)?;
             if d["reason"]["extra"]
                 .as_array()
                 .is_some_and(|ids| !ids.is_empty())

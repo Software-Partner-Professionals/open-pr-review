@@ -487,9 +487,9 @@ struct Timeline<'a> {
 }
 impl<'a> Timeline<'a> {
     fn open(&mut self, comparison: &str) {
-        if let Some(prior) = self.adverse.get(comparison)
-            && self.decision.resolved()
-        {
+        // Restore this comparison's objection and all its proofs even
+        // when the comparison we just left also had an open blocker.
+        if let Some(prior) = self.adverse.get(comparison) {
             self.decision = prior.clone();
         }
     }
@@ -597,14 +597,14 @@ impl<'a> Assessments<'a> {
             {
                 result.rejected_through.insert(id, index);
             } else {
-                result.withdraw_rejections(d);
+                result.withdraw_rejections(d, f);
                 result.overall = Some(row);
             }
         }
         result
     }
 
-    fn withdraw_rejections(&mut self, correction: &Value) {
+    fn withdraw_rejections(&mut self, correction: &Value, finding: &Value) {
         if correction["judgment"] != "rejected" {
             // A correction can retract a general dismissal anywhere, but
             // can only reopen a scoped challenge on its own comparison.
@@ -614,7 +614,14 @@ impl<'a> Assessments<'a> {
             {
                 self.overall = None;
             }
-            if let Some(id) = correction["comparison_id"].as_str() {
+            // An omission is recorded in the open round, but concerns
+            // the missed comparison, validated against the finding.
+            let subject = if correction["judgment"] == "omission" {
+                finding
+            } else {
+                correction
+            };
+            if let Some(id) = subject["comparison_id"].as_str() {
                 self.rejected_through.remove(id);
             }
         }
@@ -675,7 +682,7 @@ fn project_at(
         let mut assessments = Assessments::for_finding(events, &f);
         for row in later {
             if row["kind"] == "assessed" && same(&f, &row["data"]) {
-                assessments.withdraw_rejections(&row["data"]);
+                assessments.withdraw_rejections(&row["data"], &f);
             }
         }
         let assessment = assessments.overall;

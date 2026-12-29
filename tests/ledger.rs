@@ -951,6 +951,35 @@ fn conflicting_follow_up_keeps_both_observations_in_either_order() {
 }
 
 #[test]
+fn returning_to_a_conflict_restores_its_proofs_even_from_an_unresolved_comparison() {
+    for intervening in ["verified_fix", "still_present"] {
+        let s = Store::new();
+        s.policy(|p| p["limits"]["rounds"] = json!(4));
+        confirmed_origin(&s);
+        let id = review_version(&s, "disputed", "version-b");
+        s.ok(follow("disputed", "verified_fix"));
+        let mut present = replay(&follow("disputed", "still_present"), "present-b");
+        present["evidence"] = json!("proof-b");
+        s.ok(present);
+        s.ok(close("disputed"));
+        review_version(&s, "other", "version-c");
+        s.ok(follow("other", intervening));
+        s.ok(close("other"));
+        assert_eq!(review_version(&s, "return", "version-b"), id);
+        cover_logic(&s, "return");
+        s.ok(close("return"));
+        let v = s.inspect("return");
+        let f = &v["result"]["blockers"][0];
+        assert_eq!(f["follow_up"], "conflict");
+        assert_eq!(
+            f["conflict_evidence"],
+            json!(["evidence-disputed", "proof-b"])
+        );
+        assert_eq!(f["credit"], "none");
+    }
+}
+
+#[test]
 fn reserved_reviewers_cannot_assess_before_or_after_receipt() {
     for first in [true, false] {
         let s = Store::new();
@@ -2105,6 +2134,51 @@ fn legacy_adoption_rejects_missing_or_contradictory_evidence_without_sealing() {
 }
 
 #[test]
+fn legacy_missing_items_cannot_also_be_extras() {
+    for masked in [false, true] {
+        let s = Store::setup("operator");
+        s.policy(|p| {
+            p["rules"]["src/client.py"]["op"] = json!("same_items");
+            p["sources"]["call-limit-v1"] = json!(["one", "two"]);
+        });
+        let mut brief = load("examples/briefs/three.json");
+        brief["artifacts"]["src/client.py"] = json!(["one", "one"]);
+        unsealed_smoke(&s, brief);
+        let db = Connection::open(&s.db).unwrap();
+        if !masked {
+            // Older smoke writers stored extra items verbatim.
+            db.execute_batch("UPDATE events SET event=json_set(json_remove(event,'$.masked'),
+                '$.data.reason.extra[0]','one') WHERE json_extract(event,'$.kind')='checked';
+                UPDATE events SET event=json_set(json_remove(event,'$.masked'),
+                '$.data.checks[0].reason.extra[0]','one','$.data.blockers[0].evidence.extra[0]','one')
+                WHERE json_extract(event,'$.kind')='closed'").unwrap();
+        }
+        db.execute_batch("UPDATE events SET event=json_set(event,'$.data.reason.missing[0]','one')
+            WHERE json_extract(event,'$.kind')='checked';
+            UPDATE events SET event=json_set(event,'$.data.checks[0].reason.missing[0]','one',
+            '$.data.blockers[0].evidence.missing[0]','one') WHERE json_extract(event,'$.kind')='closed'"
+        ).unwrap();
+        drop(db);
+        s.reject(json!({"op":"init"}));
+        let db = Connection::open(&s.db).unwrap();
+        assert_eq!(
+            db.query_one("PRAGMA application_id", [], |row| row.get::<_, u32>(0))
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            db.query_one(
+                "SELECT count(*) FROM sqlite_schema WHERE name='history_anchor'",
+                [],
+                |row| row.get::<_, u32>(0)
+            )
+            .unwrap(),
+            0
+        );
+    }
+}
+
+#[test]
 fn legacy_adoption_checks_all_assertion_kinds_and_clarification() {
     for case in ["pass", "clarify", "items", "documents"] {
         let mut s = Store::setup(if case == "documents" {
@@ -2542,6 +2616,39 @@ fn reconfirmation_on_the_original_comparison_preserves_the_repair_dismissal() {
     assert_eq!(historical["findings"][0]["credit"], "unique");
     assert_eq!(historical["findings"][0]["recurrences"], json!(["related"]));
     assert_eq!(historical["findings"][0]["pending_recurrences"], json!([]));
+}
+
+#[test]
+fn a_delayed_omission_preserves_a_dismissal_on_the_recording_comparison() {
+    let s = Store::new();
+    s.single();
+    s.open("r");
+    let mut f = finish(&s.ok(reserve("r", "logic", "e")), "e");
+    f["findings"] = json!([finding("reported")]);
+    s.ok(f);
+    let mut retry = reserve("r", "logic", "missed");
+    retry["retry"] = json!({"previous":"e","approval":"approval-1"});
+    s.ok(finish(&s.ok(retry), "missed"));
+    s.ok(assess());
+    let original = s.ok(close("r"));
+    assert_eq!(original["result"]["verdict"], "blocked");
+    report_on_repair(&s);
+    s.ok(follow("repair", "verified_fix"));
+    dismiss_on_repair(&s, json!("verification-1"));
+    let mut decision = replay(&omission("repair"), "late-miss");
+    decision["omission"] = json!({"round_id":"r","executions":["missed"]});
+    decision["evidence"] = json!("omitted-on-original");
+    decision["predecessor"] = json!("dismissal");
+    s.ok(decision);
+    let mut fix = replay(&follow("repair", "verified_fix"), "recheck");
+    fix["evidence"] = json!("rechecked");
+    s.ok(fix);
+    s.ok(close("repair"));
+    let v = s.inspect("repair");
+    assert_eq!(v["result"]["coverage"], json!([1, 1]));
+    assert_eq!(v["result"]["verdict"], "clean");
+    assert_eq!(v["findings"][0]["judgment"], "omission");
+    assert_eq!(s.inspect("r")["result"], original["result"]);
 }
 
 #[test]
